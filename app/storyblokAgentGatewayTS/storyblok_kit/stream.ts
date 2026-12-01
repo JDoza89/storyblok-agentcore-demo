@@ -6,7 +6,23 @@ import type { RunState } from './verify-loop.js';
 export async function* streamTurn(agent: Agent, prompt: InvokeArgs, collected: { text: string }, run: RunState) {
   collected.text = '';
   let streamedAttempt = 1;
+  const toolNames = new Map<string, string>();
   for await (const event of agent.stream(prompt)) {
+    // Log every failed tool call with its reason, so a failure shows up in the runtime logs.
+    if (event.type === 'beforeToolCallEvent') {
+      toolNames.set(event.toolUse.toolUseId, event.toolUse.name);
+    } else if (event.type === 'toolResultEvent' && event.result.status === 'error') {
+      const { toolUseId, content, error } = event.result;
+      const reason = (
+        content
+          .map((block) => ('text' in block && typeof block.text === 'string' ? block.text : ''))
+          .join(' ')
+          .trim() ||
+        error?.message ||
+        'no reason given'
+      ).slice(0, 2000);
+      console.warn(`Tool ${toolNames.get(toolUseId) ?? toolUseId} failed: ${reason}`);
+    }
     if (
       event.type === 'modelStreamUpdateEvent' &&
       event.event?.type === 'modelContentBlockDeltaEvent' &&

@@ -15,7 +15,7 @@ The **Space context** section of your system prompt is this session's live read 
 
 ## Flagging gaps
 
-Everywhere this skill says **flag** something, call the `flag_gap` tool with a message a reviewer can act on ("The brief lists no spec values, so the spec table is empty. Add them from the spec sheet."). Flag it the moment you find it. When the gap is about one field of one block, also pass that block's `_uid`, its `component`, and the `fieldname`, so the comment is pinned to that spot in the Visual Editor. For a story-level gap (brand guidelines unavailable, a locale not enabled), pass only the message.
+Everywhere this skill says **flag** something, call the `flag_gap` tool with a message a reviewer can act on ("The brief names three customers but gives no quotes, so each testimonial has a placeholder. Add their approved quotes."). Flag it the moment you find it. When the gap is about one field of one block, also pass that block's `_uid`, its `component`, and the `fieldname`, so the comment is pinned to that spot in the Visual Editor. For a story-level gap (brand guidelines unavailable, a locale not enabled), pass only the message.
 
 The harness posts every flagged gap as a comment on the story after the run, so don't post comments yourself. Still list every gap in your final summary: the summary is what reaches Slack.
 
@@ -27,12 +27,14 @@ A completed page in review with placeholders and comments beats no page. If you'
 
 **Missing content becomes a placeholder, not an empty field.** When the brief doesn't give you something a component needs, fill it with a clearly marked placeholder and flag it:
 
-- Text and richtext: `[Placeholder: <what's needed and where it comes from>]`, for example `[Placeholder: spec values from the Aurora Trail 2 spec sheet]`.
+- Text and richtext: `[Placeholder: <what's needed and where it comes from>]`, for example `[Placeholder: verbatim quote from Marisol Vega]`.
 - SEO fields: a placeholder in the same form, in every locale, rather than an empty string.
 - Assets: a real asset from the space as a stand-in (see step 2.2), never an empty asset object.
 - Tables: one row whose cells are placeholders.
 - Links (`multilink`): a URL link to `#`, as `{"linktype": "url", "url": "#", "cached_url": "#", "fieldtype": "multilink"}`, never an empty link object. This covers any link the brief doesn't give, such as a button's destination or a CTA target.
 - Story references, numbers, dates, and options: leave empty. There's no safe placeholder for a uuid, a price, or a launch date. A story reference field holds uuids, so it never gets `#`; that's only for `multilink` fields.
+
+**An optional field the brief never asks for is not a gap.** Leave it empty and don't flag it or mention it in the summary. The `specTable`'s `spec_sheet` download is the usual case: specs given as text in the brief go in the table, and that's complete. Flag a missing file only when the brief itself mentions one (a spec-sheet PDF, a video) and it can't be found.
 
 Every placeholder gets its own `flag_gap`, pinned to its block and field, so the reviewer finds each one in the Visual Editor.
 
@@ -65,6 +67,8 @@ The Space context tells you each field's type. Shape its value by type:
 
 If the brief gives no real values for a table, use one row of placeholders and flag it (see **Always build the page**).
 
+**`number`** fields (a variant's `price`, for example) take a **string of digits**, with only `.` and `-` allowed: `"150"` or `"149.99"`. Never a JSON number, a currency symbol, or a unit (`150`, `"$150"`, and `"150 USD"` are all rejected).
+
 **`bloks`** holds an array of nested components, each with its own `component` and `_uid`, drawn only from that field's `allows:` list.
 
 **Story references** (marked `story uuids[]` or `one story uuid` in the Space context) hold story **uuids**, never numeric ids. The Space context gives each one's folder and content type, so scope your search there. Every story carries both `id` and `uuid` side by side; the moment you match a story, keep its uuid and drop its id. `multilink` fields are different again: a link object with the uuid under `id` and `"linktype": "story"`.
@@ -83,9 +87,11 @@ After each write, the harness appends a **readback** to the tool result: body bl
 
 ## Localizing
 
+**Translate only into the markets the brief lists** (for example "US (en), Germany (de), Japan (ja)" means `de` and `ja`). A language that's enabled on the space but not in the brief is out of scope: skip it, and don't flag it or mention it. If the brief names no markets, translate into none and flag that.
+
 Call `ai_translate_story` with the story id and target `lang`, once per locale, after the story exists. It waits for Storyblok's translation job and reports how many `__i18n__<lang>` fields landed; trust that count over any progress number. There is no follow-up `updateStory` to make. (`ai_translate_language` as an `updateStory` param returns 200 and translates nothing.)
 
-Storyblok's AI translation doesn't know the brand's voice. After each locale, spot-check the translated copy against the brand guidelines and fix wording that reads off, with a fresh-copy `updateStory`. If a locale isn't enabled on the space (see the languages line in the Space context), flag it rather than skipping it silently.
+Treat Storyblok's AI translation as correct. Don't review, rewrite, or flag translated copy, and don't re-read the story to check it. The one write allowed after translating is filling a field that is still empty (see **SEO metadata**). If a locale isn't enabled on the space (see the languages line in the Space context), flag it rather than skipping it silently.
 
 ## SEO metadata
 
@@ -108,7 +114,7 @@ Briefs are free-form, but they carry the same handful of facts:
 - **Core benefits / value proposition**: the two to four things being sold
 - **Target markets or locales**
 - **Other products this one should link to**: named in prose, never in a labelled field ("the second generation of X", "pairs with", "the rest of the Y range"). Read for the relationship, not a phrase.
-- **Assets referenced**: photography, video, spec sheets, even if not attached, so the page can flag missing assets rather than fabricate them
+- **Assets referenced**: photography, video, downloadable files the brief names, even if not attached, so the page can flag a named asset that's missing rather than fabricate it. An asset the brief doesn't name isn't missing.
 - **Success metrics** (optional): context for emphasis, not something the page displays
 
 ## Write in the brand's voice, not the brief's
@@ -126,6 +132,7 @@ Briefs are free-form, but they carry the same handful of facts:
 1. **Parse the brief.** Extract the fields above. Note what's missing rather than inventing it. Write down the other products it names, in its own words.
 
 2. **Look up what's specific to this brief.** Schemas, stages, folders, and guidelines are already in the Space context.
+   **Listing stories:** `listStories` returns metadata only, so nested fields like `stories.content.component` are rejected. Project with flat fields (`stories.id`, `stories.name`, `stories.slug`, `stories.full_slug`, `stories.uuid`, `stories.content_type`), and filter by content type with the `contain_component` parameter, not a field.
    1. **Existing page?** Search the products folder for a story matching this product. If one exists, this run is an **update**: fetch it and change only what the brief makes new or different. Otherwise it's a **create**.
    2. **Assets.** When the brief says an asset lives in the DAM under a folder name, `listAssetFolders`, fuzzy-match the name, then `listAssets` with `in_folder`, asking for `alt` alongside `filename`. Pick by filename where it's obvious. Fall back to a placeholder only if nothing matches, and say so.
       **The hero image must show the product.** A hero is the first thing a shopper sees, so a landscape or lifestyle shot with no product in it doesn't qualify, even when its filename says `hero`. Confirm from the alt text that the image shows this product. If the file named `hero` doesn't, use a studio shot of the product instead (filenames with `studio`, alt text naming the product), and save the location photos for the gallery. If no image in the folder shows the product, use the best available stand-in and flag it on the hero's image field.
